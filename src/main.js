@@ -43,11 +43,15 @@ let starting = true;                   // the notice may be the only window for 
 // or restarts by itself (user, 2026-11-27: they are in the game). Installing swaps resources\app
 // of the built exe; a source run (npm start) only reports.
 let uui = null;
+// A developer's copy (a git checkout or worktree - a .git here): no updates at all, nothing written to the settings
+// it shares with the installed copy (user 2026-11-29; update-ui.js). The README pictures (MANGHO_DEMO, a settings
+// folder of their own) show the installed copy's ☰.
+const DEV = fs.existsSync(path.join(ROOT, '.git')) && !process.env.MANGHO_DEMO;
 function makeUpdateUi() {
   return require('./shared/update-ui').create({
     dir: ASSETS, repo: 'mangho-scanner', app: 'mangho-scanner', version: app.getVersion(), title: '망호 스캐너',
-    userData: app.getPath('userData'),
-    canInstall: () => app.isPackaged,
+    userData: app.getPath('userData'), dev: () => DEV,
+    canInstall: () => app.isPackaged && !DEV,
     stageRoot: () => path.join(process.resourcesPath, '.update'),
     previousDir: () => path.join(process.resourcesPath, '.update', 'previous'),
     installOpts: () => ({ appDir: path.join(process.resourcesPath, 'app'), keep: [], launch: process.execPath, launchCwd: path.dirname(process.execPath),
@@ -1107,8 +1111,8 @@ function createWindow() {
     pushProblems();
     if (scan.last) toPage({ type: 'snapshot', ...withAuthors(scan.last) });
     if (uui) uui.pageState();
-    // an update waits for this, else it rolls back
-    updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion());
+    // an update waits for this, else it rolls back (a developer's copy takes none: it leaves the file alone)
+    if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion());
     place();
   });
 }
@@ -1479,9 +1483,9 @@ if (!app.requestSingleInstanceLock()) {
     if (!SHOT && !DEMO && !FAKE_GAME && (cfg.notice || 0) < noticeV) {
       // first run, or this version's notice is newer than the agreed one (e.g. a zip put over
       // by hand): ask before anything starts; with the old version kept aside, offer going back
-      const guard = app.isPackaged && uui.hasPrevious();
+      const guard = app.isPackaged && !DEV && uui.hasPrevious();
       // started fine (an update waiting on update-ok.json must not roll back while the notice is read)
-      const onShown = () => updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion());
+      const onShown = () => { if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion()); };
       // seen: an agreement to an older edition -> what changed since is marked, 달라진 점만 보기 (notice.js)
       const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: cfg.scale / 100, seen: cfg.notice || 0 });
       if (answer === 'rollback') { uui.rollback(); return; }
