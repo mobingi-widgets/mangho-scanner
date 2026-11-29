@@ -24,6 +24,8 @@ const ctxLib = require('./shared/ctxmenu');
 const updater = require('./shared/updater');
 const consent = require('./shared/consent');
 const toastLib = require('./shared/toast-ui');
+const applogLib = require('./shared/applog');
+const applogUiLib = require('./shared/applog-ui');
 const hitpoll = require('./shared/hitpoll');
 const lockLib = require('./shared/lock');
 const trayState = require('./shared/tray-state');
@@ -59,7 +61,7 @@ function makeUpdateUi() {
       launchArgs: autoHidden() ? autostartLib.FLAG : '' }),
     cfg: () => cfg, saveCfg, near: () => gameRectDip(), avoid: overlayRects,
     // results and "x.y.z로 업데이트됨" go to the toast window; with toasts off (or below the level) the pill
-    page: (m) => { if (m.type !== 'update-toast' || !notify({ text: m.text, level: m.level, sec: m.sec, by: '업데이트' })) toPage(m); },
+    page: (m) => { if (m.type !== 'update-toast' || !notify(updateToast(m))) toPage(m); },
     quit: () => app.quit(),
     zoom: () => baseZoom,                  // the update window reads at the overlay's text size
   });
@@ -216,8 +218,8 @@ const scan = { last: null, okAt: 0, fails: 0, error: '', busy: false, timer: nul
 // dead): one toast that says it runs and then turns into how it went. With toasts off (or below the
 // chosen level) the same lines go to the bubble under the ☰. Automatic scans stay silent.
 let manualScan = null;                 // { toast: shown as a toast (else the bubble) } while one is asked for
-function scanSay(text, level, sec) {
-  if (manualScan && manualScan.toast) notify({ id: 'scan-now', text, level, sec, by: '스캐너' });
+function scanSay(text, level, sec, log) {
+  if (manualScan && manualScan.toast) notify({ id: 'scan-now', text, level, sec, by: '스캐너', log });
   else toPage({ type: 'update-toast', text, level, sec });
 }
 const HIDDEN_SAYS = '숨긴 동안은 스캔하지 않습니다';
@@ -273,6 +275,7 @@ async function runScan() {
   try {
     scan.subsHidden = cfg.subs === 'hide';
     const snap = await scanner.scan(state, { kinds: cfg.subs === 'hide' ? ['normal'] : ['normal', 'sub'] });
+    if (scan.fails >= 2) logLine('info', '갤러리', '갤러리를 다시 읽음', `${scan.fails}회 실패 뒤`);
     Object.assign(scan, { last: snap, okAt: Date.now(), fails: 0, error: snap.commentError ? `댓글 — ${snap.commentError}` : snap.bodyError ? `본문 — ${snap.bodyError}` : '' });
     toPage({ type: 'snapshot', ...withAuthors(snap) });
     if (SHOT && !shotDone) takeShots();
@@ -284,7 +287,9 @@ async function runScan() {
   } catch (e) {
     scan.fails += 1;
     scan.error = String((e && e.message) || e);
-    if (manualScan) scanSay(`스캔 실패 — ${scan.error}`, 'warn', 6);
+    // the error in 앱 로그 (a status code or "형식이 바뀜" - never what a post says), plain words on the screen
+    const entry = logLine('warn', '갤러리', '갤러리를 읽지 못했습니다', scan.error);
+    if (manualScan) scanSay('스캔 실패', 'warn', 6, entry ? entry.id : null);
   } finally {
     manualScan = null;
     scan.busy = false;
@@ -302,18 +307,27 @@ function ago(t) {
   return s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분` : `${Math.floor(s / 3600)}시간`;
 }
 
+// Problems in plain words (user 2026-11-29: no error text for people - it goes to 앱 로그, and the toast gets 🪶)
 function problems() {
   const out = [];
-  if (scan.fails >= 2) out.push(`스캔 실패 ${scan.fails}회 연속 — ${scan.error}`);
+  if (scan.fails >= 2) out.push(`갤러리를 읽지 못했습니다 (${scan.fails}회 연속)`);
   else if (scan.okAt && Date.now() - scan.okAt > 3 * EVERY_MS && !scan.paused) out.push(`스캔 멈춤 (${ago(scan.okAt)} 전이 마지막)`);
-  if (tracker.dead) out.push(`게임 창 추적 불가 — ${tracker.error || 'PowerShell 실행 실패'}`);
+  if (tracker.dead) out.push('게임 창 추적이 멈췄습니다');
   return out;
+}
+// what a problem line leaves out, for 앱 로그 (none: no 🪶)
+function problemDetail(p) {
+  if (p.startsWith('갤러리를 읽지')) return scan.error;
+  if (p.startsWith('게임 창 추적')) return `게임 창 추적(gamewin.ps1)이 시작하자마자 끝남 · 30초마다 다시 시도\n${tracker.error || 'PowerShell 실행 실패'}`;
+  return '';
 }
 
 let lastProblems = '';
 let knownProblems = new Set();
 // the same problem with a new count or time ("스캔 실패 3회 연속", "(5분 전이 마지막)") is not new
-const problemKey = (p) => p.split(' — ')[0].replace(/\s*\(.*$/, '').replace(/\d+/g, '#');
+function problemKey(p) {
+  return p.split(' — ')[0].replace(/\s*\(.*$/, '').replace(/\d+/g, '#');
+}
 // The tray icon says the state (tray-state.js): grey = hidden by the user, a red dot = a problem
 let trayUi = null;
 function updateTray() {
@@ -327,10 +341,42 @@ function pushProblems() {
     lastProblems = key;
     toPage({ type: 'problems', list });
     updateTray();
-    // a problem that just appeared also gets a toast (the ⚠ on the ☰ stays until it is gone)
-    for (const p of list) if (!knownProblems.has(problemKey(p))) notify({ text: p, level: 'warn', by: '스캐너' });
+    // a problem that just appeared also gets a toast (the ⚠ on the ☰ stays until it is gone), its detail in 앱 로그
+    for (const p of list) {
+      if (knownProblems.has(problemKey(p))) continue;
+      const detail = problemDetail(p);
+      const e = logLine(p.startsWith('게임 창') ? 'error' : 'warn', p.startsWith('게임 창') ? '게임 창 추적' : '갤러리', p, detail);
+      notify({ text: p, level: 'warn', by: '스캐너', log: e && detail ? e.id : null });
+    }
     knownProblems = new Set(list.map(problemKey));
   }
+}
+
+// ------------------------------------------------------------------- 앱 로그
+// applog.js: <settings>\logs\YYYY-MM-DD.jsonl, 30 days; ☰ → 앱 로그 보기 (applog-ui.js), and a 🪶 toast opens it there.
+// Nothing from the gallery goes in - no nick, code, IP or title: error texts, status codes, post numbers at most.
+let applog = null;
+let logUi = null;
+function appLog() {
+  if (!applog) applog = applogLib.create({ dir: path.join(app.getPath('userData'), 'logs'), app: 'mangho-scanner', version: app.getVersion(), dev: DEV });
+  return applog;
+}
+function logLine(level, src, msg, detail) {
+  try { return appLog().log(level, src, msg, detail); } catch { return null; }
+}
+function logCard(id) {
+  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: '망호 스캐너', zoom: () => baseZoom, near: () => gameRectDip(), avoid: overlayRects });
+  logUi.open(id);
+}
+// an update toast in plain words: a failed check's error text goes to 앱 로그 (🪶), warnings are logged as they are
+function updateToast(m) {
+  const failed = /^업데이트 확인 실패: ([\s\S]*)$/.exec(m.text || '');
+  if (failed) {
+    const e = logLine('warn', '업데이트', '업데이트를 확인하지 못했습니다', failed[1]);
+    return { text: '업데이트를 확인하지 못했습니다', level: m.level, sec: m.sec, by: '업데이트', log: e ? e.id : null };
+  }
+  if (m.level === 'warn') logLine('warn', '업데이트', m.text);
+  return { text: m.text, level: m.level, sec: m.sec, by: '업데이트' };
 }
 
 // ------------------------------------------------------------------- toasts
@@ -699,7 +745,7 @@ function raise() {
   // the 차단·메모 list and the band card stay above the overlay (user report 2026-11-27: covered within
   // 2 s), so do the update window and the notice (1.9.2); with any of them up, the tooltip and a
   // toast go back above them
-  const up = [authorsUi && authorsUi.keepTop(), uui && uui.keepTop(), consent.keepTop()];
+  const up = [authorsUi && authorsUi.keepTop(), uui && uui.keepTop(), consent.keepTop(), logUi && logUi.keepTop()];
   if (up.some(Boolean)) {
     for (const w of [tipWin, toast && toast.window()]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
   }
@@ -955,6 +1001,7 @@ function menuItems() {
       { id: 'notice', icon: 'info', label: '이용 안내 보기' },
       { id: 'reset-pos', icon: 'locate', label: '위치 초기화', tip: '위치 초기화 · 옮기려면 ☰를 끕니다' },
       ...(autostart ? [autostart.button()] : []),     // 부팅 시 자동 실행 (autostart.js)
+      { id: 'applog', icon: 'log', label: '앱 로그 보기' },
       ...(toast ? toast.barButtons() : []),            // 알림 등급 · 시험 알림
     ],
   });
@@ -1005,6 +1052,7 @@ function menuAct(id, opt) {
     case 'lockshrink': saveCfg({ lockShrink: opt === 'on' ? true : opt === 'tile' ? 'tile' : false }); place(); toPage(windowState()); return true;
     case 'opacity': setOpacity(Number(opt)); return true;
     case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: baseZoom, avoid: overlayRects, near: gameRectDip }); return false;
+    case 'applog': logCard(); return false;
     case 'quit': app.quit(); return false;
     default: return false;
   }
@@ -1478,6 +1526,7 @@ if (!app.requestSingleInstanceLock()) {
     uui = makeUpdateUi();
     if (process.env.UPDATE_DEMO) { await uui.demo(process.env.UPDATE_DEMO); app.quit(); return; }
     if (process.env.MOBINGI_UPDATE_SELFTEST) { await uui.selfTest(process.env.MOBINGI_UPDATE_SELFTEST); return; }
+    logLine('info', '스캐너', `시작 · ${app.getVersion()}`);
     const noticeV = consent.noticeVersion(__dirname);
     // (a test run over a stand-in game - FAKE_GAME, own settings folder - never puts the notice on the screen)
     if (!SHOT && !DEMO && !FAKE_GAME && (cfg.notice || 0) < noticeV) {
@@ -1542,6 +1591,7 @@ if (!app.requestSingleInstanceLock()) {
       title: '망호 스캐너 알림', source: '스캐너',
       settings: () => cfg.toast, save: (p) => saveCfg({ toast: { ...cfg.toast, ...p } }),
       gameRect: gameRectDip, gameVisible, zoom: () => baseZoom, always: !!SHOT || !!DEMO,
+      onLog: (id) => logCard(id),            // a 🪶 toast clicked: 앱 로그 at its entry
     });
     dock = dockLib.create({
       win, name: SHOT ? 'mangho-scanner-shot' : DEMO ? 'mangho-scanner-demo' : FAKE_GAME ? 'mangho-scanner-test' : 'mangho-scanner', title: '망호 스캐너',
@@ -1586,6 +1636,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('before-quit', () => {
     quitting = true;
+    if (applog) applog.close();          // the repeat counts still in memory
     if (dock) dock.unpublish();
     try { if (tracker.proc) tracker.proc.kill(); } catch { /* gone */ }
   });
