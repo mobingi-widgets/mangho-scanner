@@ -754,13 +754,11 @@ function raise() {
   }
 }
 
-// The overlays a dialog of ours (update window, notice) opens clear of (1.9.2 / 1.6.2, user report:
-// it went under them): this program's window and the other program's (dock.others(), the shared
-// position file) - DIP rectangles.
+// What a dialog of ours (update window, notice) opens clear of (1.9.2 / 1.6.2, user report: it went under
+// it): this program's own window - DIP rectangles (the programs know nothing of each other since 2026-11-30).
 function overlayRects() {
   const out = [];
   if (win && !win.isDestroyed() && win.isVisible()) out.push(win.getBounds());
-  if (dock) for (const r of dock.others()) out.push({ x: r.x, y: r.y, width: r.w, height: r.h });
   return out;
 }
 
@@ -824,7 +822,6 @@ function place() {
   else win.setBounds({ x, y, width: w, height: h });
   updateVisibility();
   // where this overlay is, for the other overlays' docking (none while it is a plain window or hidden)
-  if (dock) dock.publish(!appMode && win.isVisible() ? win.getBounds() : null);
   if (toast) toast.place();             // follows the game window and the zoom; the backlog when it is back
 }
 
@@ -841,7 +838,7 @@ function updateVisibility() {
   if (visible) flushBubble();         // a warning that came while hidden
 }
 
-// ☰ dragged = docking (dock.js: snap lines, no-go zones, push-out). The drop is kept
+// ☰ dragged = docking (dock.js: snap lines, the grid - it goes where it is dropped). The drop is kept
 // relative to the game window (align + dx + fy), so it follows the window.
 let dock = null;
 const isDragging = () => !!(dock && dock.active());
@@ -1603,7 +1600,6 @@ if (!app.requestSingleInstanceLock()) {
       onState: (s) => toPage({ type: 'movemode', ...s }),
       onDrop,
     });
-    setInterval(() => { if (win && !win.isDestroyed() && !appMode && win.isVisible()) dock.publish(win.getBounds()); }, 5000);
     if (DEMO) { setTimeout(demoShots, 1500); return; }
     if (FAKE_GAME) {
       game = { found: true, rect: FAKE_GAME.split(',').map(Number), minimized: false, front: 'game' };
@@ -1640,7 +1636,6 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true;
     if (applog) applog.close();          // the repeat counts still in memory
-    if (dock) dock.unpublish();
     try { if (tracker.proc) tracker.proc.kill(); } catch { /* gone */ }
   });
   app.on('window-all-closed', () => { if (!starting && !BrowserWindow.getAllWindows().length) app.quit(); });

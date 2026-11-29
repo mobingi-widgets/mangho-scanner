@@ -1,5 +1,5 @@
 // the area model's logic with a stand-in cursor and an off-screen
-// stand-in game window (nothing on the user's screen; the overlay registry in a temp folder).
+// stand-in game window (nothing on the user's screen; appData in a temp folder).
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
@@ -65,11 +65,21 @@ app.whenReady().then(async () => {
     let cur = { x: 0, y: 0 };
     let valign = 'top';
     let lastDrop = null;
+    // the shared registry of before (until 2026-11-30): this program's own old entry goes when it starts; another
+    // program's stays and is never read
+    const regOld = path.join(tmpData, 'mabimo-overlays');
+    fs.mkdirSync(regOld, { recursive: true });
+    fs.writeFileSync(path.join(regOld, 'area-test.json'), '{}');
+    fs.writeFileSync(path.join(regOld, 'someone-else.json'), '{}');
     const dock = dockLib.create({
       win, name: 'area-test', title: 'area test', gameRect: () => GAME, appMode: () => false, valign: () => valign,
       cursor: () => cur, onState: () => {}, onDrop: (r) => { lastDrop = r; },
     });
     await wait(300);
+    check('starting: its own old registry entry removed, another program\'s left as it was (the folder stays)',
+      !fs.existsSync(path.join(regOld, 'area-test.json')) && fs.existsSync(path.join(regOld, 'someone-else.json')));
+    const regBefore = () => fs.readdirSync(regOld).map((f) => `${f}:${fs.statSync(path.join(regOld, f)).mtimeMs}`).join('|');
+    const reg0 = regBefore();
     const dropAt = async (top, h, now) => {
       valign = now;
       win.setBounds({ x: GAME.x + 400, y: 100, width: 300, height: h });
@@ -98,6 +108,15 @@ app.whenReady().then(async () => {
     r = await dropAt(260, 600, 'top');
     check('taller than half, not snapped, middle at 62% -> keeps top', r.valign === 'top', r.valign);
     check('onDrop got the result', lastDrop && lastDrop.valign === r.valign);
+    // dropped right onto another overlay (an entry where the old registry was): it stays exactly there, overlapping
+    // (user 2026-11-30 - some keep them overlapped on purpose)
+    const wbx = win.getBounds();
+    fs.writeFileSync(path.join(regOld, 'other.json'), JSON.stringify({ name: 'other', title: '다른 오버레이', pid: process.pid, t: Date.now(),
+      bounds: { x: wbx.x, y: GAME.y + 300, width: 300, height: 200 } }));
+    r = await dropAt(320, 200, 'top');
+    check('dropped onto another overlay: stays where dropped (no pushing aside), no "pushed"',
+      !('pushed' in r) && Math.abs(r.fy * 900 - 320) <= 4 && r.dropped && Math.abs(r.dropped.y - (GAME.y + 320)) <= 4, JSON.stringify(r));
+    fs.unlinkSync(path.join(regOld, 'other.json'));
 
     // ---------------------------------------------------------------- the height bar (main-driven)
     const runH = async (o, moves) => {
@@ -125,8 +144,8 @@ app.whenReady().then(async () => {
     check('stops at the room to the game edge', c[c.length - 1].h === 350, String(c[c.length - 1].h));
     c = await runH({ bounds: { x: GAME.x + 400, y: 100, width: 300, height: 400 }, up: false, zoom: 1, base: 320 }, [-500]);
     check('never below the floor (80)', c[c.length - 1].h === 80, String(c[c.length - 1].h));
-    // another overlay right under it: stops a gap (8) short
-    const reg = path.join(tmpData, 'mabimo-overlays');
+    // another overlay right under it (written where the old registry was): nothing stops it any more (2026-11-30)
+    const reg = regOld;
     fs.mkdirSync(reg, { recursive: true });
     // (the window is where Windows lets it be - far off-screen it gets moved - so the other overlay
     // is placed from its real bounds)
@@ -139,14 +158,17 @@ app.whenReady().then(async () => {
     const B1 = { x: GAME.x + 400, y: 100, width: 300, height: 400 };
     await other(B1, (wb) => ({ x: wb.x + 50, y: wb.y + wb.height + 58, width: 200, height: 100 }));
     c = await runH({ bounds: B1, up: false, zoom: 1, base: 400 }, [300]);
-    check('another overlay 58 DIP below: stops 8 short (+50)', c[c.length - 1].h === 450, String(c[c.length - 1].h));
+    check('another overlay 58 DIP below: not stopped (+300) - the programs know nothing of each other', c[c.length - 1].h === 700, String(c[c.length - 1].h));
     await other(B1, (wb) => ({ x: wb.x + wb.width + 20, y: wb.y + wb.height + 58, width: 200, height: 100 }));
     c = await runH({ bounds: B1, up: false, zoom: 1, base: 400 }, [300]);
     check('an overlay beside (not under) does not stop it', c[c.length - 1].h === 700, String(c[c.length - 1].h));
     const B2 = { x: GAME.x + 400, y: 300, width: 300, height: 400 };
+    fs.unlinkSync(path.join(reg, 'other.json'));
+    const free = await runH({ bounds: B2, up: true, zoom: 1, base: 400 }, [-300]);
     await other(B2, (wb) => ({ x: wb.x + 50, y: wb.y - 100 - 30, width: 200, height: 100 }));
     c = await runH({ bounds: B2, up: true, zoom: 1, base: 400 }, [-300]);
-    check('content at the bottom, an overlay 30 DIP above: stops 8 short (+22)', c[c.length - 1].h === 422, String(c[c.length - 1].h));
+    check('content at the bottom, an overlay 30 DIP above: not stopped (as without it)', c[c.length - 1].h === free[free.length - 1].h && c[c.length - 1].h > 422,
+      `${c[c.length - 1].h} / ${free[free.length - 1].h}`);
     // the width bar on the anchored side (align right: the right edge moves, the left one stays)
     const runW = async (bounds, side, moves, base, max = 2000) => {
       win.setBounds(bounds);
@@ -168,11 +190,11 @@ app.whenReady().then(async () => {
     wc = await runW(B1, 'right', [200], 300, 320);
     check('anchored edge stops at the snap line (max)', wc[wc.length - 1].w === 320, String(wc[wc.length - 1].w));
     await other(B1, (wb) => ({ x: wb.x + wb.width + 30, y: wb.y + 50, width: 200, height: 100 }));
-    const wb1 = win.getBounds();
     wc = await runW(B1, 'right', [200], 300);
-    const wantW = Math.floor((wb1.width + 30 - 8) / 4) * 4;            // the right edge 8 short of it (4-px steps)
-    check('anchored edge stops 8 short of an overlay on that side', wc[wc.length - 1].w === wantW, `${wc[wc.length - 1].w} want ${wantW}`);
+    check('anchored edge: an overlay on that side does not stop it (+200)', wc[wc.length - 1].w === 500, String(wc[wc.length - 1].w));
     fs.unlinkSync(path.join(reg, 'other.json'));
+    check('all through: the registry folder never written by it (only the test\'s own stand-in files came and went)',
+      regBefore() === reg0, `${reg0} -> ${regBefore()}`);
 
     // ---------------------------------------------------------------- hitpoll keep
     const hw = new BrowserWindow({ x: -30000, y: 100, width: 300, height: 500, show: false, frame: false });
