@@ -10,6 +10,9 @@
 // - No game window for 3 s -> an ordinary window (window-app mode) until it is back.
 // The game itself is never touched: the window tracker (gamewin.ps1) only asks
 // Windows where the game's window is.
+// The README demo puts nothing on the user's screen: every window offscreen, never shown, no tray icon
+// (src/shared/offscreen.js, user 2026-11-29) - before anything here or in src/shared takes BrowserWindow
+if (process.env.MANGHO_DEMO) require('./shared/offscreen').install();
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
