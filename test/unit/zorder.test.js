@@ -109,7 +109,7 @@ ovl.visible = true;
 const tip = new FakeWin({ title: 'tooltip', width: 200, height: 40 });
 const toastWin = new FakeWin({ title: 'toast', width: 340, height: 60 });
 const st = { ctxOpen: false, tipUp: false, toastUp: false };
-const { api } = load(path.join(dir, 'src', 'main.js'), ['raise'], {
+const { api } = load(path.join(dir, 'src', 'main.js'), ['raise', 'raiseDialogs'], {
   win: ovl, appMode: false, ctx: { isOpen: () => st.ctxOpen }, authorsUi: auth, logUi: null, tipWin: tip,
   toast: { window: () => toastWin }, uui: null, consent: { keepTop: () => false },
 });
@@ -127,7 +127,9 @@ check('the card opens beside the overlay too', frame(cardWin.bounds).x + frame(c
 tip.visible = true; toastWin.visible = true;
 order.length = 0;
 api.raise();
-check('a tooltip / toast showing goes back above them', JSON.stringify(order) === '["overlay","manager","card","tooltip","toast"]', JSON.stringify(order));
+// the layers (user 2026-11-30): dialogs > toasts > the overlay - a toast never covers the list or the card
+check('a tooltip / toast showing: above the overlay, below the dialogs (overlay, tooltip, toast, list, card)',
+  JSON.stringify(order) === '["overlay","tooltip","toast","manager","card"]', JSON.stringify(order));
 st.ctxOpen = true;
 order.length = 0;
 api.raise();
@@ -137,7 +139,12 @@ cardWin.close();
 mgr.close();
 order.length = 0;
 api.raise();
-check('both closed -> as before: only the overlay (tooltip / toast untouched)', JSON.stringify(order) === '["overlay"]', JSON.stringify(order));
+check('both closed -> the overlay, then its tooltip / toast above it', JSON.stringify(order) === '["overlay","tooltip","toast"]', JSON.stringify(order));
+// a toast that comes up puts the dialogs back above it (toast-ui.js under)
+const src = require('fs').readFileSync(path.join(dir, 'src', 'main.js'), 'utf8');
+check('the toast is made with under: raiseDialogs', /toastLib\.create\(\{[^}]*under: raiseDialogs/.test(src));
+const tsrc = require('fs').readFileSync(path.join(dir, 'src', 'shared', 'toast-ui.js'), 'utf8');
+check('toast-ui.js: under() right after its moveTop', /win\.moveTop\(\);\n\s*if \(o\.under\) o\.under\(\);/.test(tsrc));
 asked.then((v) => {
   check('closing the card answers no', v === false);
   console.log(ok ? 'ALL OK' : 'SOME FAILED');
