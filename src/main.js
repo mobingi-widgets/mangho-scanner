@@ -745,13 +745,16 @@ function raise() {
   if (ctx && ctx.isOpen()) return;       // the menu (and its click catcher) stay on top while it is up
   win.setAlwaysOnTop(true, 'screen-saver');
   win.moveTop();
-  // the 차단·메모 list and the band card stay above the overlay (user report 2026-11-27: covered within
-  // 2 s), so do the update window and the notice (1.9.2); with any of them up, the tooltip and a
-  // toast go back above them
-  const up = [authorsUi && authorsUi.keepTop(), uui && uui.keepTop(), consent.keepTop(), logUi && logUi.keepTop()];
-  if (up.some(Boolean)) {
-    for (const w of [tipWin, toast && toast.window()]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
-  }
+  for (const w of [tipWin, toast && toast.window()]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
+  raiseDialogs();
+}
+// The layers (user 2026-11-30): dialogs > toasts > the overlay. The overlay is the game's, a toast hangs on the game, a
+// dialog is the overlay's own settings - a 확인 / 취소 card under a toast read wrong. So: the overlay, then its tooltip
+// and a toast, then whatever dialog is up (keepTop each); a toast that comes up meanwhile puts them back (toast-ui under).
+function raiseDialogs() {
+  // the 차단·메모 list and the band card (user report 2026-11-27: covered within 2 s otherwise), the update window,
+  // the notice (1.9.2), 앱 로그
+  for (const d of [authorsUi, uui, consent, logUi]) if (d) d.keepTop();
 }
 
 // What a dialog of ours (update window, notice) opens clear of (1.9.2 / 1.6.2, user report: it went under
@@ -1588,6 +1591,7 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     toast = toastLib.create({
+      under: raiseDialogs,               // (dialogs > toasts - user 2026-11-30)
       title: '망호 스캐너 알림', source: '스캐너',
       settings: () => cfg.toast, save: (p) => saveCfg({ toast: { ...cfg.toast, ...p } }),
       gameRect: gameRectDip, gameVisible, zoom: () => baseZoom, always: !!SHOT || !!DEMO,
