@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="notice-version" content="5">
+<meta name="notice-version" content="6">
 <meta name="notice-marked-from" content="4">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-1PKXk10vqcNDlfz2MQiZE/spAWYa3siael28NmywQy0='">
 <title>망호 스캐너 — 이용 안내</title>
@@ -44,9 +44,9 @@
       <dt>게임</dt>
       <dd>게임 창의 위치·크기와 활성 여부를 확인합니다. <b>게임 메모리·통신에는 접근하지 않습니다.</b></dd>
     </div>
-    <div data-since="4">
+    <div data-since="6">
       <dt>이 PC</dt>
-      <dd>설정·창 위치·동의 시각·업데이트 기록과, 직접 등록한 <b>작성자 차단·메모 목록</b>을 저장합니다. <b>게시글·댓글·파티 암호는 파일로 남기지 않습니다.</b></dd>
+      <dd>설정·창 위치·동의 시각·업데이트 기록·앱 로그(30일)와, 직접 등록한 <b>작성자 차단·메모 목록</b>을 저장합니다. <b>게시글·댓글·파티 암호는 파일로 남기지 않습니다.</b></dd>
     </div>
     <div>
       <dt>외부 연결</dt>
@@ -78,6 +78,7 @@
   <h2>이 PC에 저장하는 정보</h2>
   <ul>
     <li><code>%APPDATA%\mangho-scanner\</code>에 화면 설정, 안내 판과 동의 시각, 업데이트 기록(<code>update.log</code>)을 저장합니다.</li>
+    <li data-since="6">앱 로그 — 오류의 자세한 내용(오류 문구·상태 코드)을 <code>%APPDATA%\mangho-scanner\logs\</code>에 하루 한 파일로 남기고, 30일이 지나면 지웁니다. 경로의 Windows 사용자 이름은 가리고, 갤러리 내용(글 제목·닉네임·식별 코드·IP)은 넣지 않습니다. ☰ → <b>앱 로그 보기</b>에서 보고 복사할 수 있습니다.</li>
     <li>다른 오버레이와 겹치지 않도록 <code>%APPDATA%\mabimo-overlays\mangho-scanner.json</code>에 창 위치를 기록합니다.</li>
     <li data-since="4">☰ → <b>차단·메모 관리</b>에 등록한 작성자(계정 식별자 또는 유동 IP 앞 두 자리, 등록할 때의 닉네임, 메모, 차단 여부)를 <code>%APPDATA%\mangho-scanner\authors.json</code>에 저장합니다. 등록한 것만 남습니다. 내보내기 파일은 사용자가 고른 곳에 저장합니다.</li>
     <li data-since="5">☰ → <b>부팅 시 자동 실행</b>을 켰을 때만 현재 사용자의 Windows 시작 항목 하나(<code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>의 <code>mobingi-mangho-scanner</code>)를 만듭니다. 처음엔 꺼져 있습니다.</li>
