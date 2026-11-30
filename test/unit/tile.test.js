@@ -54,7 +54,7 @@ function world({ scale = 100, text = 100, shrink = 'tile', align = 'right', vali
     const h = Math.round(H * env.zoom);
     const area = { x: env.cfg.align === 'left' ? game.x + 8 : game.x + game.width - 8 - w, y: 60, w, h };
     env.area = area;
-    env.win.bounds = api.tiled() ? api.tileRect(area, env.zoom, env.cfg.align !== 'left', env.cfg.valign === 'bottom')
+    env.win.bounds = api.tiled() ? api.tileRect(area, env.zoom, env.cfg.across || (env.cfg.align !== 'left' ? 'right' : 'left'), env.cfg.valign === 'bottom')
       : { x: area.x, y: area.y, width: w, height: h };
     // the page reports its bound again after the resize: the tile (0,0,120,120) or the list's top 300 px
     env.lock.setBound(api.tiled() ? [[0, 0, 120, 120]] : [[0, 0, W, 300]], false);
@@ -145,7 +145,11 @@ for (const [align, valign] of [['left', 'top'], ['right', 'bottom'], ['left', 'b
 }
 // tileRect alone (the plain-window case: no game -> the right edge, the top)
 const { api: tr } = load(MAIN, ['TILE', 'tileRect'], {});
-check('tileRect: no game window -> right / top of the window\'s place, zoom 1', JSON.stringify(tr.tileRect({ x: 1000, y: 80, w: 300, h: 400 }, 1, true, false)) === JSON.stringify({ x: 1180, y: 82, width: 120, height: 120 }));
+check('tileRect: no game window -> right / top of the window\'s place, zoom 1', JSON.stringify(tr.tileRect({ x: 1000, y: 80, w: 300, h: 400 }, 1, 'right', false)) === JSON.stringify({ x: 1180, y: 82, width: 120, height: 120 }));
+// the position (user 2026-12-01): top / bottom / free -> the tile in the area's middle across
+check('tileRect: hanging on its middle (top / bottom / free) -> the tile in the middle across, zoom 1',
+  JSON.stringify(tr.tileRect({ x: 1000, y: 80, w: 300, h: 400 }, 1, 'center', false)) === JSON.stringify({ x: 1090, y: 82, width: 120, height: 120 }));
+check('tileRect: docked left -> the left corner', tr.tileRect({ x: 1000, y: 80, w: 300, h: 400 }, 1, 'left', true).x === 1000);
 
 // ---- 작게 (true): unchanged - the smallest 배율 / 글자, no tile
 m = world({ shrink: true });
