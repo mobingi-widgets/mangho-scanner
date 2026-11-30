@@ -68,6 +68,7 @@ app.whenReady().then(async () => {
     let cur = { x: 0, y: 0 };
     let valign = 'top';
     let lastDrop = null;
+    let refocusBack = () => Promise.resolve();
     // the shared registry of before (until 2026-11-30): this program's own old entry goes when it starts; another
     // program's stays and is never read
     const regOld = path.join(tmpData, 'mabimo-overlays');
@@ -77,6 +78,7 @@ app.whenReady().then(async () => {
     const dock = dockLib.create({
       win, name: 'area-test', title: 'area test', gameRect: () => GAME, appMode: () => false, valign: () => valign,
       cursor: () => cur, onState: () => {}, onDrop: (r) => { lastDrop = r; },
+      refocus: { start() {}, back: () => refocusBack() },        // (the game back in front - a stand-in, below)
     });
     await wait(300);
     check('starting: its own old registry entry removed, another program\'s left as it was (the folder stays)',
@@ -193,6 +195,28 @@ app.whenReady().then(async () => {
     await onCatcher("window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))");
     await wait(150);
     check('...let go on it: the width ended (done), the catcher gone', !dock.widthActive() && ww && ww[1] === true && catchers().length === 0, JSON.stringify(ww));
+    // the game back in front: the catcher - passing the mouse already - stays until that is done, then goes
+    let backDone = null;
+    refocusBack = () => new Promise((r) => { backDone = r; });
+    cb = win.getBounds();
+    cur = { x: cb.x + 10, y: cb.y + 10 };
+    dock.start();
+    await wait(400);
+    const held = dock.catcherWindow();
+    dock.end();
+    await wait(60);
+    check('the drag over, the game being put in front: its catcher still there (keeping the focus) until that is done',
+      !dock.active() && catchers().length === 1 && held && !held.isDestroyed());
+    backDone();
+    await wait(60);
+    check('...done: the catcher gone', catchers().length === 0);
+    refocusBack = () => new Promise(() => {});              // never answered
+    dock.start();
+    await wait(400);
+    dock.end();
+    await wait(450);
+    check('...never answered: gone anyway after a moment (REFOCUS_MS)', catchers().length === 0);
+    refocusBack = () => Promise.resolve();
 
     // ---------------------------------------------------------------- the height bar (main-driven)
     const runH = async (o, moves) => {
