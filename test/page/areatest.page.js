@@ -141,7 +141,7 @@ app.whenReady().then(async () => {
     let gt = await gtext();
     await shoot('top-margin');
     check('the guide while docked top and pulled down: "위에 붙음 · 여백 64px · 가로 …" with the ruler, the middle line, the top line lit',
-      /^위에 붙음 · 여백 64px · 가로 \d+% \(가운데\)$/.test(gt[0]) && gt[1] && gt[2] && gt[3] && win.getBounds().y === GAME.y + 64, JSON.stringify([gt, win.getBounds()]));
+      /^위에 붙음 · 여백 64px · 가로 \d+% \(가운데\) · Esc 취소$/.test(gt[0]) && gt[1] && gt[2] && gt[3] && win.getBounds().y === GAME.y + 64, JSON.stringify([gt, win.getBounds()]));
     cur = { x: pb.x + 10, y: GAME.y + 400 + 14 };          // its middle (500) past the game's (450): docked bottom
     await wait(80);
     gt = await gtext();
