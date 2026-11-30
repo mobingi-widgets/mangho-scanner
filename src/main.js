@@ -43,6 +43,7 @@ const consent = require('./shared/consent');
 const toastLib = require('./shared/toast-ui');
 const applogLib = require('./shared/applog');
 const applogUiLib = require('./shared/applog-ui');
+const placeLib = require('./shared/place');
 const hitpoll = require('./shared/hitpoll');
 const lockLib = require('./shared/lock');
 const trayState = require('./shared/tray-state');
@@ -76,7 +77,7 @@ function makeUpdateUi() {
     installOpts: () => ({ appDir: path.join(process.resourcesPath, 'app'), keep: [], launch: process.execPath, launchCwd: path.dirname(process.execPath),
       // hidden for want of a game: the restart stays hidden too (a quiet start) - no window popping up at night
       launchArgs: autoHidden() ? autostartLib.FLAG : '' }),
-    cfg: () => cfg, saveCfg, near: () => gameRectDip(), avoid: overlayRects,
+    cfg: () => cfg, saveCfg, near: () => gameAnchor(),
     // results and "x.y.z로 업데이트됨" go to the toast window; with toasts off (or below the level) the pill
     page: (m) => { if (m.type !== 'update-toast' || !notify(updateToast(m))) toPage(m); },
     quit: () => app.quit(),
@@ -384,7 +385,7 @@ function logLine(level, src, msg, detail) {
   try { return appLog().log(level, src, msg, detail); } catch { return null; }
 }
 function logCard(id) {
-  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: '망호 스캐너', zoom: () => baseZoom, near: () => gameRectDip(), avoid: overlayRects });
+  if (!logUi) logUi = applogUiLib.create({ log: appLog(), title: '망호 스캐너', zoom: () => baseZoom, near: () => gameAnchor() });
   logUi.open(id);
 }
 // an update toast in plain words: a failed check's error text goes to 앱 로그 (🪶), warnings are logged as they are
@@ -585,7 +586,7 @@ function startAuthors() {
   authors = authorsLib.create({ file: path.join(app.getPath('userData'), 'authors.json') });
   authorsUi = authorsUiLib.create({
     dir: __dirname, store: authors, title: '망호 스캐너', zoom: () => cfg.scale / 100,
-    near: () => (win && !win.isDestroyed() ? win.getBounds() : null),
+    near: () => gameAnchor(),
   });
   // a change in the list shows at once (memo, 차단), not at the next scan
   authors.onChange(() => { if (scan.last) toPage({ type: 'snapshot', ...withAuthors(scan.last) }); });
@@ -649,6 +650,10 @@ ipcMain.on('tipui', (_e, action, arg) => {
 
 // ------------------------------------------------------------------ placing
 
+// Where the dialogs open (user 2026-12-01 - shared/place.js): the middle of the game window only while it is there and
+// not minimized (P1), else the middle of the primary monitor (P2) - never the game's last place (gameRectDip keeps that
+// for the overlay); not moved aside for the overlays.
+const gameAnchor = () => placeLib.gameAnchor(game, (r) => screen.screenToDipRect(null, r));
 let lastRect = null;
 function gameRectDip() {
   if (!game.found) return null;
@@ -775,14 +780,6 @@ function raiseDialogs() {
   // the 차단·메모 list and the band card (user report 2026-11-27: covered within 2 s otherwise), the update window,
   // the notice (1.9.2), 앱 로그
   for (const d of [authorsUi, uui, consent, logUi]) if (d) d.keepTop();
-}
-
-// What a dialog of ours (update window, notice) opens clear of (1.9.2 / 1.6.2, user report: it went under
-// it): this program's own window - DIP rectangles (the programs know nothing of each other since 2026-11-30).
-function overlayRects() {
-  const out = [];
-  if (win && !win.isDestroyed() && win.isVisible()) out.push(win.getBounds());
-  return out;
 }
 
 // 잠금 때 [그대로 | 작게 | 매우 작게] (user 2026-11-27, 1.10.0) - 작게: while locked, the overlay at the smallest 배율 and 글자 - an
@@ -1094,7 +1091,7 @@ function menuAct(id, opt) {
     case 'text': saveCfg({ text: stepped(opt, TEXT, cfg.text) }); toPage(windowState()); return true;
     case 'lockshrink': saveCfg({ lockShrink: opt === 'on' ? true : opt === 'tile' ? 'tile' : false }); place(); toPage(windowState()); return true;
     case 'opacity': setOpacity(Number(opt)); return true;
-    case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: baseZoom, avoid: overlayRects, near: gameRectDip }); return false;
+    case 'notice': consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: 'view', zoom: baseZoom, near: gameAnchor }); return false;
     case 'applog': logCard(); return false;
     case 'quit': app.quit(); return false;
     default: return false;
@@ -1579,7 +1576,7 @@ if (!app.requestSingleInstanceLock()) {
       // started fine (an update waiting on update-ok.json must not roll back while the notice is read)
       const onShown = () => { if (!DEV) updater.markHealthy(path.join(app.getPath('userData'), 'update-ok.json'), app.getVersion()); };
       // seen: an agreement to an older edition -> what changed since is marked, 달라진 점만 보기 (notice.js)
-      const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: cfg.scale / 100, seen: cfg.notice || 0 });
+      const answer = await consent.ask({ dir: __dirname, iconDir: ASSETS, title: NOTICE_TITLE, mode: guard ? 'guard' : 'ask', onShown, zoom: cfg.scale / 100, near: gameAnchor, seen: cfg.notice || 0 });
       if (answer === 'rollback') { uui.rollback(); return; }
       if (answer !== true) { app.quit(); return; }
       saveCfg({ notice: noticeV, noticeAt: new Date().toISOString(), noticeDeclined: null });

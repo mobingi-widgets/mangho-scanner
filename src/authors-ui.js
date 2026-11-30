@@ -8,36 +8,24 @@
 'use strict';
 
 const { BrowserWindow, ipcMain, dialog, screen } = require('electron');
+const place = require('./shared/place');
 const path = require('path');
 const { parseInput, MEMO_MAX } = require('./authors-store');
 
 const W = 460;              // CSS px (the card 448 + its margin); times the zoom
 const CONFIRM_W = 360;
-const GAP = 8;              // DIP: from the overlay, and from the work area's edges
+const GAP = 8;              // DIP: from the work area's edges
 const cardwin = require('./shared/cardwin');
 
-// Where a window of width x height goes (DIP): beside the overlay (near), not on it - on the side
-// with more room (left of it when it is docked right, right of it when docked left), its top at the
-// overlay's; inside the work area a. No overlay: the middle of the work area, a third down.
-// (User report 2026-11-27: centred on the overlay, it was covered by it.)
-function besideRect(near, a, width, height) {
-  let x;
-  let y;
-  if (near) {
-    const roomLeft = near.x - a.x;
-    const roomRight = a.x + a.width - (near.x + near.width);
-    x = roomLeft >= roomRight ? near.x - GAP - width : near.x + near.width + GAP;
-    y = near.y;
-  } else {
-    x = a.x + (a.width - width) / 2;
-    y = a.y + (a.height - height) / 3;
-  }
-  x = Math.max(a.x + GAP, Math.min(x, a.x + a.width - width - GAP));
-  y = Math.max(a.y + GAP, Math.min(y, a.y + a.height - height - GAP));
-  return { x: Math.round(x), y: Math.round(y), width, height };
+// Where a window of width x height goes (DIP) the first time - the dialogs' rule (shared/place.js, user 2026-12-01): the
+// middle of the game window (near: the game while it is there and not minimized), else of the primary monitor; kept
+// inside the work area GAP in. (Until then beside the overlay - 2026-11-27: centred on the overlay it was covered by it;
+// the overlay is no longer in the middle of the game.)
+function firstRect(near, width, height) {
+  return place.center(width, height, near || null, { pad: GAP });
 }
 
-// create({ dir, store, title, zoom: () => number, near: () => DIP rect | null (the overlay), test? })
+// create({ dir, store, title, zoom: () => number, near: () => DIP rect | null (the game window, not minimized), test? })
 // test = { offscreen windows, no dialogs: exportFile / importFile given } - for the tests only
 function create(o) {
   let win = null;
@@ -49,7 +37,7 @@ function create(o) {
   const send = (w, obj) => { if (alive(w)) w.webContents.send('authors', obj); };
   const list = () => ({ type: 'list', entries: o.store.all(), memoMax: MEMO_MAX });
 
-  // the first time: beside the overlay (besideRect). After that only its height follows the page:
+  // the first time: firstRect (the middle of the game / the primary monitor). After that only its height follows the page:
   // the user may have moved it by its title line, so it stays there (kept inside the work area).
   // (2026-11-28) each card has room for its whole shadow now (shared/cardwin.js): the placing below is the same as
   // before, on the rect the window had then (the card and 6 px around it, 14 in height - authors.js), and the
@@ -69,9 +57,7 @@ function create(o) {
       w.setBounds(frameToWin({ x: b.x, y: Math.max(a.y + GAP, Math.min(b.y, a.y + a.height - h - GAP)), width, height: h }, z));
       return;
     }
-    const near = o.near && o.near();
-    const a = (near ? screen.getDisplayMatching(near) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).workArea;
-    w.setBounds(frameToWin(besideRect(near, a, width, Math.min(Math.round(cssH * z), a.height - 2 * GAP)), z));
+    w.setBounds(frameToWin(firstRect(place.anchorOf(o.near), width, Math.round(cssH * z)), z));
     placed.add(w);
   }
 
@@ -208,4 +194,4 @@ function create(o) {
   return { open, confirmBand, keepTop, window: () => win, card: () => (card ? card.win : null) };
 }
 
-module.exports = { create, besideRect };
+module.exports = { create, firstRect };

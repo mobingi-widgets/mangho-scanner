@@ -1,4 +1,4 @@
-// the 차단·메모 window beside the overlay, above it (no Electron, no window):
+// the 차단·메모 window in the middle of the game (shared/place.js), above the overlay (no Electron, no window):
 // a fake electron records every window's setBounds / moveTop; main.js raise() pulled out (extract.js).
 const Module = require('module');
 const path = require('path');
@@ -45,6 +45,7 @@ const fakeElectron = {
     getDisplayMatching: () => ({ workArea: work }),
     getDisplayNearestPoint: () => ({ workArea: work }),
     getCursorScreenPoint: () => ({ x: 500, y: 500 }),
+    getPrimaryDisplay: () => ({ workArea: work }),
   },
 };
 const realLoad = Module._load;
@@ -56,44 +57,34 @@ const ui = require(path.join(dir, 'src', 'authors-ui.js'));
 const cw = require(path.join(dir, 'src', 'shared', 'cardwin.js'));
 const frame = (b, z = 1) => { const c = cw.toCard(b, z); return { x: Math.round(c.x - 6 * z), y: Math.round(c.y - 6 * z), width: Math.round(c.width + 12 * z), height: Math.round(c.height + 14 * z) }; };
 const toWin = (f, z = 1) => cw.toWindow({ x: f.x + 6 * z, y: f.y + 6 * z, width: f.width - 12 * z, height: f.height - 14 * z }, z);
-const { besideRect } = ui;
+const { firstRect } = ui;
 
-// ---- placement maths (DIP): a 1920 x 1040 work area, the overlay 300 wide
+// ---- placement maths (DIP) - the dialogs' rule (shared/place.js, user 2026-12-01): the middle of the game window
+// (not beside the overlay any more), none: the middle of the primary monitor; kept inside the work area (8 in)
 const A = { x: 0, y: 0, width: 1920, height: 1040 };
-const right = { x: 1612, y: 60, width: 300, height: 700 };      // docked right
-const left = { x: 8, y: 60, width: 300, height: 700 };          // docked left
-let r = besideRect(right, A, 460, 420);
-check('docked right -> left of it, gap 8, top at the overlay\'s', r.x === 1612 - 8 - 460 && r.y === 60 && r.x + r.width <= right.x - 8, JSON.stringify(r));
-r = besideRect(left, A, 460, 420);
-check('docked left -> right of it, gap 8', r.x === 8 + 300 + 8 && r.y === 60 && r.x >= left.x + left.width, JSON.stringify(r));
-const mid = { x: 1200, y: 100, width: 300, height: 500 };       // floating, more room on the left
-r = besideRect(mid, A, 460, 420);
-check('floating -> the side with more room (left)', r.x === 1200 - 8 - 460, JSON.stringify(r));
-r = besideRect({ x: 300, y: 100, width: 300, height: 500 }, A, 460, 420);
-check('floating near the left -> right of it', r.x === 608, JSON.stringify(r));
-r = besideRect({ ...right, y: 900 }, A, 460, 420);
-check('low overlay -> pulled up into the work area', r.y === 1040 - 420 - 8, JSON.stringify(r));
-const narrow = { x: 0, y: 0, width: 760, height: 1040 };        // no room either side for 460
-r = besideRect({ x: 230, y: 50, width: 300, height: 600 }, narrow, 460, 300);
-check('no room either side -> still inside the work area', r.x >= 8 && r.x + r.width <= 760 - 8, JSON.stringify(r));
-const second = { x: 1920, y: 0, width: 2560, height: 1400 };    // the overlay on a second screen
-r = besideRect({ x: 1920 + 2560 - 308, y: 40, width: 300, height: 800 }, second, 460, 420);
-check('second screen, docked right -> left of it on that screen', r.x === 1920 + 2560 - 308 - 8 - 460 && r.x >= second.x, JSON.stringify(r));
-r = besideRect(right, A, Math.round(460 * 1.2), Math.round(420 * 1.2));
-check('글자 크게 (x1.2) -> still clear of the overlay', r.x + r.width <= right.x - 8, JSON.stringify(r));
-r = besideRect(null, A, 460, 420);
-check('no overlay -> the middle of the work area', r.x === 730 && r.y === Math.round((1040 - 420) / 3), JSON.stringify(r));
+const game = { x: 100, y: 80, width: 1600, height: 900 };
+let r = firstRect(game, 460, 420);
+check('the game there -> its exact middle', r.x === 100 + 570 && r.y === 80 + 240 && r.width === 460 && r.height === 420, JSON.stringify(r));
+r = firstRect(null, 460, 420);
+check('no game (or minimized: near gives null) -> the middle of the primary monitor\'s work area', r.x === 730 && r.y === 310, JSON.stringify(r));
+r = firstRect({ x: 1700, y: 900, width: 300, height: 200 }, 460, 420);
+check('a game in the corner -> kept inside the work area, 8 in', r.x === 1920 - 460 - 8 && r.y === 1040 - 420 - 8, JSON.stringify(r));
+r = firstRect(game, Math.round(460 * 1.2), 1200);
+check('taller than the work area -> cut to it (8 each side)', r.height === 1040 - 16 && r.y === 8, JSON.stringify(r));
 
-// ---- the window itself: first placement beside the overlay; then the user moves it, the list
+// ---- the window itself: first placement in the middle of the game; then the user moves it, the list
 // grows (height report) -> it stays where they put it
-let overlay = { ...right };
+let overlay = { ...game };
 const store = { all: () => [], onChange() {}, get: () => null };
 const auth = ui.create({ dir, store, title: '망호 스캐너', zoom: () => 1, near: () => overlay });
 auth.open();
 const mgr = windows[windows.length - 1];
 mgr.name = 'manager';
 mgr.loaded();
-check('opens beside the overlay (not on it)', frame(mgr.bounds).x + frame(mgr.bounds).width <= right.x - 8 && frame(mgr.bounds).x === 1612 - 8 - 460, JSON.stringify(frame(mgr.bounds)));
+{
+  const f = frame(mgr.bounds);
+  check('opens in the middle of the game window', Math.abs(f.x + f.width / 2 - 900) <= 1 && Math.abs(f.y + f.height / 2 - 530) <= 1, JSON.stringify(f));
+}
 check('shown without taking the keyboard, always on top (screen-saver)', mgr.visible && mgr.top === 'screen-saver');
 mgr.bounds = toWin({ ...frame(mgr.bounds), x: 300, y: 200 });                 // dragged by its title line
 ipcHandlers['authors-ui']({ sender: mgr.webContents }, 'height', 500);
@@ -123,7 +114,10 @@ cardWin.loaded();
 order.length = 0;
 api.raise();
 check('raise with the card too: overlay, list, card (the question on top)', JSON.stringify(order) === '["overlay","manager","card"]', JSON.stringify(order));
-check('the card opens beside the overlay too', frame(cardWin.bounds).x + frame(cardWin.bounds).width <= right.x - 8, JSON.stringify(frame(cardWin.bounds)));
+{
+  const f = frame(cardWin.bounds);
+  check('the 유동 band card opens in the middle of the game too', Math.abs(f.x + f.width / 2 - 900) <= 1 && Math.abs(f.y + f.height / 2 - 530) <= 1, JSON.stringify(f));
+}
 tip.visible = true; toastWin.visible = true;
 order.length = 0;
 api.raise();
