@@ -151,6 +151,49 @@ app.whenReady().then(async () => {
     check(`...past the middle line: "아래에 붙음 · 여백 ${mb}px", the result docked bottom with that margin, no jump`,
       gt[0].startsWith(`아래에 붙음 · 여백 ${mb}px`) && r.dock === 'bottom' && r.m === mb && r.valign === 'bottom' && win.getBounds().y === GAME.y + 400, JSON.stringify([gt, r]));
 
+    // ---------------------------------------------------------------- the catcher (user 2026-12-01: a release over the
+    // game never reached the overlay): a see-through window under it during a drag only - let go on it = dropped there,
+    // Esc on it = back where it was; none left after
+    const catchers = () => BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed() && x.getTitle() === 'drag catcher');
+    const onCatcher = (js) => dock.catcherWindow().webContents.executeJavaScript(js);
+    check('no catcher while nothing is dragged', catchers().length === 0 && dock.catcherWindow() === null);
+    win.setBounds({ x: GAME.x + 600, y: 100, width: 300, height: 200 });
+    await wait(20);
+    let cb = win.getBounds();
+    cur = { x: cb.x + 10, y: cb.y + 10 };
+    dock.start();
+    await wait(400);                                       // (its page loads)
+    const cw = dock.catcherWindow();
+    check('a drag: its catcher - one window, "drag catcher", 1 % black (it takes the clicks), over the display the drag is on',
+      catchers().length === 1 && !!cw && (await onCatcher('getComputedStyle(document.body).backgroundColor')) === 'rgba(0, 0, 0, 0.01)', String(catchers().length));
+    cur = { x: cb.x + 10, y: GAME.y + 160 + 10 };
+    await wait(80);
+    await onCatcher("window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))");   // let go over it (over the game)
+    await wait(150);
+    check('...let go on the catcher: the drag ended there (the spot saved), the catcher gone', !dock.active() && lastDrop && Math.abs(lastDrop.fy * 900 - 160) <= 4
+      && catchers().length === 0 && dock.catcherWindow() === null, JSON.stringify(lastDrop));
+    win.setBounds({ x: GAME.x + 600, y: 100, width: 300, height: 200 });
+    await wait(20);
+    cb = win.getBounds();
+    lastDrop = null;
+    cur = { x: cb.x + 10, y: cb.y + 10 };
+    dock.start();
+    await wait(400);
+    cur = { x: cb.x + 10, y: GAME.y + 500 };
+    await wait(80);
+    const movedTo = win.getBounds().y;
+    await onCatcher("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await wait(150);
+    check('Esc on the catcher: back where it was (moved meanwhile), nothing saved, the catcher gone',
+      !dock.active() && movedTo !== cb.y && win.getBounds().y === cb.y && lastDrop === null && catchers().length === 0, JSON.stringify([cb.y, movedTo, win.getBounds().y]));
+    let ww = null;
+    dock.widthStart({ side: 'left', zoom: 1, min: 100, max: 600, base: 300, onWidth: (w, done) => { ww = [w, done]; } });
+    await wait(400);
+    check('the width bar too: a catcher while it is dragged', catchers().length === 1);
+    await onCatcher("window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))");
+    await wait(150);
+    check('...let go on it: the width ended (done), the catcher gone', !dock.widthActive() && ww && ww[1] === true && catchers().length === 0, JSON.stringify(ww));
+
     // ---------------------------------------------------------------- the height bar (main-driven)
     const runH = async (o, moves) => {
       win.setBounds(o.bounds);
