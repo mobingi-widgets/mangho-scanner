@@ -62,6 +62,9 @@ app.whenReady().then(async () => {
     // ---------------------------------------------------------------- drop: which side it sticks to
     const GAME = { x: -30000, y: 0, width: 1600, height: 900 };          // off every screen
     const win = new BrowserWindow({ x: -30000, y: 100, width: 300, height: 200, show: false, frame: false });
+    // Windows keeps a window only so far off the screens (here about x -21800): the game window goes where the
+    // overlay really is, 400 left of it - else it sits past the game's right end (docked right, the position 2026-12-01)
+    GAME.x = win.getBounds().x - 400;
     let cur = { x: 0, y: 0 };
     let valign = 'top';
     let lastDrop = null;
@@ -117,6 +120,36 @@ app.whenReady().then(async () => {
     check('dropped onto another overlay: stays where dropped (no pushing aside), no "pushed"',
       !('pushed' in r) && Math.abs(r.fy * 900 - 320) <= 4 && r.dropped && Math.abs(r.dropped.y - (GAME.y + 320)) <= 4, JSON.stringify(r));
     fs.unlinkSync(path.join(regOld, 'other.json'));
+
+    // ---------------------------------------------------------------- the position (user 2026-12-01): the real guide
+    // docked top, pulled down (the margin and its ruler), then past the middle line (docked bottom) - pictures in
+    // %TEMP%\mangho-test\position
+    const SHOTS = path.join(os.tmpdir(), 'mangho-test', 'position');
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const guide = dock.guideWindow();
+    const gtext = () => guide.webContents.executeJavaScript("[document.getElementById('label').textContent, !!document.querySelector('.ruler'), !!document.querySelector('.mid'), !!document.querySelector('.line.on')]");
+    const shoot = async (name) => { await wait(150); fs.writeFileSync(path.join(SHOTS, `${name}.png`), (await guide.webContents.capturePage()).toPNG()); };
+    win.setBounds({ x: GAME.x + 600, y: 100, width: 300, height: 200 });
+    await wait(20);
+    const pb = win.getBounds();
+    cur = { x: pb.x + 10, y: pb.y + 10 };
+    dock.start();
+    cur = { x: pb.x + 10, y: GAME.y + 12 + 10 };           // onto the top line: docked there, margin 8
+    await wait(60);
+    cur = { x: pb.x + 10, y: GAME.y + 12 + 10 + 56 };      // pulled down 56 more: margin 64
+    await wait(80);
+    let gt = await gtext();
+    await shoot('top-margin');
+    check('the guide while docked top and pulled down: "위에 붙음 · 여백 64px · 가로 …" with the ruler, the middle line, the top line lit',
+      /^위에 붙음 · 여백 64px · 가로 \d+% \(가운데\)$/.test(gt[0]) && gt[1] && gt[2] && gt[3] && win.getBounds().y === GAME.y + 64, JSON.stringify([gt, win.getBounds()]));
+    cur = { x: pb.x + 10, y: GAME.y + 400 + 14 };          // its middle (500) past the game's (450): docked bottom
+    await wait(80);
+    gt = await gtext();
+    await shoot('flip-bottom');
+    r = dock.end();
+    const mb = GAME.y + GAME.height - (GAME.y + 400 + win.getBounds().height);        // (the real height: 200 or 201 by scaling)
+    check(`...past the middle line: "아래에 붙음 · 여백 ${mb}px", the result docked bottom with that margin, no jump`,
+      gt[0].startsWith(`아래에 붙음 · 여백 ${mb}px`) && r.dock === 'bottom' && r.m === mb && r.valign === 'bottom' && win.getBounds().y === GAME.y + 400, JSON.stringify([gt, r]));
 
     // ---------------------------------------------------------------- the height bar (main-driven)
     const runH = async (o, moves) => {
