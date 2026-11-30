@@ -33,6 +33,10 @@ const refocus = require('./shared/dragkeys').refocus({
 const dragKeys = require('./shared/dragkeys').create({
   send: (on) => { if (tracker.proc && tracker.proc.stdin && tracker.proc.stdin.writable) tracker.proc.stdin.write(on ? 'keys on\n' : 'keys off\n'); },
 });
+// the 2 s raise, only where the order is wrong (user 2026-12-01: the flicker - shared/zorder.js; gamewin.ps1 "zorder")
+const zorder = require('./shared/zorder').create({
+  ask: (id, hwnds) => { if (!tracker.proc || !tracker.proc.stdin || !tracker.proc.stdin.writable) return false; tracker.proc.stdin.write(`zorder ${id} ${hwnds.join(',')}\n`); return true; },
+});
 const ctxLib = require('./shared/ctxmenu');
 const updater = require('./shared/updater');
 const consent = require('./shared/consent');
@@ -944,6 +948,7 @@ function startTracker() {
       if (tracker.dead) { tracker.dead = false; pushProblems(); }
       if (obj.type === 'keys') { dragKeys.feed(obj); continue; }      // (during a drag: the button and Esc)
       if (obj.type === 'front') { refocus.done(); continue; }          // (the game put in front after a drag)
+      if (obj.type === 'zorder') { zorder.reply(obj); continue; }       // (the windows' real order: shared/zorder.js)
       game = obj;
       checkMode();
       place();
@@ -1659,7 +1664,7 @@ if (!app.requestSingleInstanceLock()) {
       setTimeout(() => uui.afterStart(), 4000);      // "x.y.z로 업데이트됨" / "되돌렸습니다" once the toasts are up
       if (app.isPackaged) setTimeout(() => updater.cleanup(path.join(process.resourcesPath, '.update'), app.getVersion()), 90 * 1000);
     }
-    setInterval(raise, 2000);
+    setInterval(() => zorder.arrange(raise), 2000);          // (only what is out of place moves - no flicker)
     setInterval(checkMode, 1000);
     setInterval(pushProblems, 5000);
     setInterval(() => {                // tooltip gone the moment the pointer is off the overlay
