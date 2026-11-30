@@ -158,6 +158,7 @@ app.whenReady().then(async () => {
     // Esc on it = back where it was; none left after
     const catchers = () => BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed() && x.getTitle() === 'drag catcher');
     const onCatcher = (js) => dock.catcherWindow().webContents.executeJavaScript(js);
+    await wait(100);                                       // (the last drag's catcher goes once the game is in front again)
     check('no catcher while nothing is dragged', catchers().length === 0 && dock.catcherWindow() === null);
     win.setBounds({ x: GAME.x + 600, y: 100, width: 300, height: 200 });
     await wait(20);
