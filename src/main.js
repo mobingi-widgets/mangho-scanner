@@ -594,6 +594,96 @@ function startAuthors() {
   if (authors.loadError()) setTimeout(() => notify({ text: '차단·메모 목록을 읽지 못해 새로 시작합니다 (예전 파일은 옆에 남김)', level: 'warn', by: '스캐너' }), 5000);
 }
 
+// ----------------------------------------------------------------- the agent window (user 2026-12-02)
+// shared/agent.js: always on, 127.0.0.1 + a token. Read what the overlay shows (the posts as listed, the scan's state, the
+// 차단 · 메모 list), ask for a scan, edit the list - what the ☰ and the list's window do. Inside mobingi-addon it registers
+// with the host instead. Not in a test run (a picture or a stand-in game) unless MOBINGI_AGENT_DIR says where.
+const agentLib = require('./shared/agent');
+let agentCh = null;
+let noticeNow = 0;
+const KINDS = { normal: 'normal', sub: 'sub', 일반: 'normal', 잠수함: 'sub', 망호: 'normal', 잠망호: 'sub' };
+function agentPost(p) {
+  const min = p.t ? Math.max(0, Math.round((Date.now() - p.t) / 60000)) : null;
+  return {
+    no: p.no, kind: p.kind === 'sub' ? '잠수함' : '일반', title: p.title, writer: whoOf(p), ...(authors && authors.memo(p) ? { memo: authors.memo(p) } : {}),
+    min, departed: p.departed ? (p.departed.word || p.departed.by || true) : false, ...(authors && authors.hidden(p) ? { blocked: true } : {}),
+    replies: p.replies, ...(p.until ? { until: p.until } : {}), url: sourceUrl(p) || scanner.viewUrl(state.src, p.no),
+  };
+}
+const whoKey = (who) => {
+  const k = authorsLib.parseInput(who);
+  if (!k) throw agentLib.fail('bad_args', '작성자: 계정 식별자(영문 아이디) 또는 유동 IP 앞 두 자리(예: 10.20)');
+  return k;
+};
+const agentAuthor = (e) => (e ? { who: e.kind === 'ip' ? `${e.key} 대역` : e.key, kind: e.kind === 'ip' ? '유동' : '계정', nick: e.nick || '', memo: e.memo || '', blocked: !!e.hidden } : null);
+const scanCommands = () => [
+  { name: 'posts', kind: 'read', summary: '지금 목록의 글: 종류 · 제목 · 작성자(메모) · 몇 분 전 · 출항 · 차단 · 링크',
+    args: [{ name: 'tab', enum: Object.keys(KINDS), doc: '일반|잠수함 (없으면 둘 다)' }, { name: 'n', type: 'number', doc: '종류마다 최대 개수(기본 10)' }],
+    handler: async (a) => {
+      if (!scan.last) return { scanned: false, why: scan.error || '아직 첫 스캔 전', posts: [] };
+      const want = a.tab ? KINDS[a.tab] : null;
+      const n = Math.max(1, Math.min(50, Math.round(a.n || 10)));
+      const by = { normal: 0, sub: 0 };
+      const out = [];
+      for (const p of scan.last.posts) {
+        const k = p.kind === 'sub' ? 'sub' : 'normal';
+        if (want && k !== want) continue;
+        if (by[k] >= n) continue;
+        by[k] += 1;
+        out.push(agentPost(p));
+      }
+      return out;
+    } },
+  { name: 'status', kind: 'read', summary: '스캔 상태: 마지막 스캔 · 다음 스캔 · 실패 · 숨김(숨긴 동안은 스캔 안 함) · 갤러리',
+    handler: async () => ({
+      gallery: state.src.name || state.src.gallery, lastScan: scan.okAt ? new Date(scan.okAt).toISOString() : null,
+      nextInSec: scan.nextAt ? Math.max(0, Math.round((scan.nextAt - Date.now()) / 1000)) : null, busy: scan.busy, paused: !!scan.paused,
+      hidden: hiddenNow(), fails: scan.fails, error: scan.error || null, posts: scan.last ? scan.last.posts.length : 0, problems: problems(),
+    }) },
+  { name: 'refresh', kind: 'free', summary: '지금 다시 스캔하고 끝나면 답함(☰ 지금 스캔과 같음 — 숨긴 동안은 안 됨)',
+    handler: async () => {
+      if (hiddenNow()) throw agentLib.fail('not_now', HIDDEN_SAYS);
+      const before = scan.okAt;
+      const failsBefore = scan.fails;
+      if (!scan.busy) requestScan();
+      for (let i = 0; i < 600 && scan.okAt === before && scan.fails === failsBefore; i++) await new Promise((r) => setTimeout(r, 100));
+      if (scan.okAt === before) throw agentLib.fail('not_now', scan.error || '스캔이 끝나지 않았습니다');
+      return { scanned: true, at: new Date(scan.okAt).toISOString(), posts: scan.last.posts.length };
+    } },
+  { name: 'authors', kind: 'read', summary: '차단 · 메모 목록(☰ 차단·메모 관리와 같음)',
+    handler: async () => (authors ? authors.all().map(agentAuthor) : []) },
+  { name: 'author.block', kind: 'free', summary: '작성자 차단 · 차단 풀기',
+    args: [{ name: 'who', required: true, doc: '계정 식별자 또는 유동 IP 앞 두 자리(그 대역 전체 — 같은 통신사의 다른 사람도 가려짐)' }, { name: 'on', type: 'bool', doc: '기본 on, off = 차단 풀기' }],
+    handler: async (a) => {
+      const k = whoKey(a.who);
+      const e = authors.set(k, { hidden: a.on !== false, ...(k.kind === 'ip' ? { member: 'guest' } : {}) });
+      return agentAuthor(e) || { who: a.who, blocked: false, removed: true };
+    } },
+  { name: 'author.memo', kind: 'free', summary: '작성자 메모(빈 문자열 = 메모 지움)',
+    args: [{ name: 'who', required: true, doc: '계정 식별자 또는 유동 IP 앞 두 자리' }, { name: 'memo', doc: `최대 ${authorsLib.MEMO_MAX}자 — 없으면 메모 지움` }],
+    handler: async (a) => {
+      const e = authors.set(whoKey(a.who), { memo: a.memo || '' });
+      return agentAuthor(e) || { who: a.who, memo: '', removed: true };
+    } },
+  { name: 'author.remove', kind: 'free', requiresConfirm: true, summary: '목록에서 작성자 지우기(차단 · 메모 둘 다)',
+    args: [{ name: 'who', required: true, doc: '계정 식별자 또는 유동 IP 앞 두 자리' }],
+    preview: async (a) => { const e = authors.get(whoKey(a.who)); return e ? `${agentAuthor(e).who}(${e.nick || '-'}) 차단 · 메모 지움` : '목록에 없음 — 바뀌는 것 없음'; },
+    handler: async (a) => ({ removed: authors.remove([whoKey(a.who)]) }) },
+];
+function startAgent() {
+  if (agentCh || ((SHOT || DEMO || FAKE_GAME) && !process.env.MOBINGI_AGENT_DIR)) return;
+  agentCh = agentLib.create({
+    app: 'mangho-scanner', name: '망호 스캐너', version: app.getVersion(), dev: DEV,
+    dir: process.env.MOBINGI_AGENT_DIR || path.join(app.getPath('appData'), 'mobingi-agent'),
+    log: (level, src, msg, detail) => logLine(level, src, msg, detail), applog: appLog(),
+    consent: () => (cfg.notice || 0) >= noticeNow || !!(SHOT || DEMO || FAKE_GAME),
+    show: () => setShow(cfg.showBefore && cfg.show === 'hidden' ? cfg.showBefore : (cfg.show === 'hidden' ? 'always' : cfg.show)),
+    hide: () => setShow('hidden'),
+    updates: uui, commands: scanCommands(),
+  });
+  agentCh.start();
+}
+
 // ----------------------------------------------------------------- tooltips
 // One tooltip for the list, drawn by tip.html in its own click-through window beside
 // the overlay (inside the narrow overlay it would be cut off). Never focusable; shown
@@ -1568,6 +1658,7 @@ if (!app.requestSingleInstanceLock()) {
     if (process.env.MOBINGI_UPDATE_SELFTEST) { await uui.selfTest(process.env.MOBINGI_UPDATE_SELFTEST); return; }
     logLine('info', '스캐너', `시작 · ${app.getVersion()}`);
     const noticeV = consent.noticeVersion(__dirname);
+    noticeNow = noticeV;
     // (a test run over a stand-in game - FAKE_GAME, own settings folder - never puts the notice on the screen)
     if (!SHOT && !DEMO && !FAKE_GAME && (cfg.notice || 0) < noticeV) {
       // first run, or this version's notice is newer than the agreed one (e.g. a zip put over
@@ -1596,6 +1687,7 @@ if (!app.requestSingleInstanceLock()) {
     // until the game window shows; started by hand: a plain window if there is no game (nogame.js)
     noGame = makeNoGame(!testRun && autostartLib.quiet(process.argv));
     startAuthors();
+    startAgent();
     createTray();
     createWindow();
     starting = false;                  // from here, closing the last window quits
@@ -1676,6 +1768,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('before-quit', () => {
     quitting = true;
+    if (agentCh) agentCh.stop();
     if (applog) applog.close();          // the repeat counts still in memory
     try { if (tracker.proc) tracker.proc.kill(); } catch { /* gone */ }
   });
