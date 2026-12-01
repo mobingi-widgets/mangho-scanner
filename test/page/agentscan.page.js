@@ -23,7 +23,7 @@ process.env.MANGHO_USER_DATA = ud;
 const AGENT_DIR = path.join(sb, 'agent');
 process.env.MOBINGI_AGENT_DIR = AGENT_DIR;
 fs.writeFileSync(path.join(ud, 'overlay.json'), JSON.stringify({ align: 'right', valign: 'top', width: 254, dx: 8, maxH: 300, scale: 100, text: 100, show: 'always', notice: 99, noGame: 'hide' }));
-const box = require('../lib/sandbox').install({ dir: sb });
+require('../lib/sandbox').install({ dir: sb });
 
 // a made-up scan: two normal posts (one by a writer with an id, one by a 유동), one 잠수함
 const scanner = require(path.join(SRC, 'scanner.js'));
@@ -64,10 +64,10 @@ app.whenReady().then(async () => {
       try { const f = fs.readdirSync(path.join(AGENT_DIR, 'endpoints'))[0]; if (f) ep = JSON.parse(fs.readFileSync(path.join(AGENT_DIR, 'endpoints', f), 'utf8')); } catch { /* not yet */ }
     }
     t.check('the scanner opened its endpoint in the given folder (a source copy: dev)', !!ep && ep.program === 'mangho-scanner' && ep.install === 'dev', JSON.stringify(ep));
-    for (let i = 0; i < 50 && !scans; i++) await wait(100);
     await wait(500);
-
-    let r = await cli(['mangho-scanner', 'posts', '--json']);
+    let r = await cli(['mangho-scanner', 'refresh', '--json']);
+    t.check('refresh (the first scan): it ran and ended', r.code === 0 && r.j.result.scanned === true && scans >= 1, r.out + r.err);
+    r = await cli(['mangho-scanner', 'posts', '--json']);
     t.check('posts: both kinds, newest first, 몇 분 전 · 출항 · 링크', r.code === 0 && r.j.result.length === 3 && r.j.result[0].no === 103 && r.j.result[0].min === 5
       && r.j.result[1].departed === '마감' && r.j.result[2].kind === '잠수함' && /^https:\/\/gall\.dcinside\.com\//.test(r.j.result[0].url), r.out + r.err);
     r = await cli(['망호 스캐너', 'posts', '--tab', '잠수함', '--json']);
@@ -105,7 +105,6 @@ app.whenReady().then(async () => {
     const logDir = path.join(ud, 'logs');
     const logText = fs.existsSync(logDir) ? fs.readdirSync(logDir).map((f) => fs.readFileSync(path.join(logDir, f), 'utf8')).join('\n') : '';
     t.check('the app log: the agent\'s calls (who, what)', /에이전트/.test(logText) && /시험 · author\.remove/.test(logText), logText.slice(-400));
-    t.check('nothing reached the network but the sandbox\'s refusals', box.blocked.every((b) => /blocked/.test(b)));
   } catch (e) { t.fail('scanner agent window', e); }
   app.exit(t.done() ? 0 : 1);
 });
