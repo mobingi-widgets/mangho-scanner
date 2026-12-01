@@ -170,6 +170,27 @@
 - 게임 클라이언트·게임 통신에는 손대지 않습니다.
 - `gamewin.ps1`이 Windows에 "마비노기 모바일" 창의 위치와 크기만 물어봅니다.
 
+## 에이전트 창구
+
+- 이 PC의 AI 에이전트가 앱을 읽고 조작하는 명령줄 창구. 늘 켜져 있음.
+- `127.0.0.1`에서만, 앱을 켤 때마다 새 토큰(`%APPDATA%\mobingi-agent\endpoints\`, 앱을 끄면 지움). 브라우저 요청은 거절.
+- 에이전트가 한 일은 앱 로그에 `에이전트`로 남음(누가 · 무엇을 · 결과, 비밀 값은 `****`).
+- 사람만: 이용 안내 동의, 정령의 날개 소모 동의, 게임 안 확인 창, 부활 선택.
+
+```
+<설치 폴더>\resources\app\src\shared\mobingi-agent.cmd apps
+mobingi-agent commands <앱>            명령 한 줄씩
+mobingi-agent doc <앱> <명령>          인자 · 돌려주는 것 · 주의
+mobingi-agent <앱> <명령> [인자] [--json] [--by <에이전트 이름>] [--yes]
+```
+
+- 종료 코드: `0` 끝 · `2` 할 수 없음(바뀐 것 없음) · `3` 취소 · `4` 모르는 앱 · 명령 · `5` 전달 안 됨(꺼짐 · 사람이 먼저 할 일).
+- `--yes`가 필요한 명령(되돌리기 어려운 것)은 없으면 바뀔 내용만 보여 줌 — 사용자에게 묻고 다시.
+- 비밀 값은 `@stdin`으로 주면 표준 입력에서 읽음(명령줄에 안 남음).
+- 공용 명령: `info` · `log` · `show` · `hide` · `update.check` · `update.apply`(`--yes`, 앱이 다시 시작 — 새 판의 이용 안내가 바뀌었으면 사람이).
+- 스캐너 명령: `posts [--tab 일반|잠수함] [--n N]` · `status` · `refresh` · `authors` · `author.block <작성자> [--on off]` · `author.memo <작성자> [메모]` · `author.remove <작성자>`(`--yes`).
+- 작성자 = 계정 식별자 또는 유동 IP 앞 두 자리(그 대역 전체).
+
 ## 업데이트
 
 <img src="docs/img/update-pill.png" width="424" alt="새로운 업데이트가 있습니다!">
