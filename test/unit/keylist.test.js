@@ -7,8 +7,8 @@ const { file } = require('../lib/env');
 const u = require(file('updater.js'));
 const { blake2b } = require(file('blake2b.js'));
 
-let ok = true;
-const check = (what, cond, extra = '') => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${extra ? `  (${extra})` : ''}`); if (!cond) ok = false; };
+const t = require('../lib/check')();
+const check = t.check;
 
 function key() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
@@ -47,4 +47,4 @@ check('a spare-signed file with other bytes is refused', why(() => u.verifyMinis
 check('a spare-signed file under another name is refused', why(() => u.verifyMinisig(data, sign(b, data, 'other.zip'), 'latest.json', list)).startsWith('tampered: 서명된 파일 이름이 다름'));
 check('the default list refuses test keys', why(() => u.verifyMinisig(data, sign(a, data, 'latest.json'), 'latest.json')) === 'tampered: 믿는 키가 아닌 키로 서명됨');
 
-process.exit(ok ? 0 : 1);
+process.exit(t.done() ? 0 : 1);
