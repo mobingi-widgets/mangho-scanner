@@ -129,7 +129,10 @@ function nickCell(p, mode) {
   const only = mode === 'codeonly' && !p.memo && codeOf(p, false);
   const name = p.memo || (only ? codeOf(p, false) : p.nick);
   cell.append(el('span', `mi ${writerKind(p)[0]}`), el('span', p.memo ? 'nn memo' : only ? 'nn conly' : 'nn', name));
-  const code = mode === 'code' && memberOf(p) !== 'fixed' ? codeOf(p, true) : '';
+  // a 반고닉 with a memo reads like a 고닉 (user 2026-12-05): the memo alone - the user already named that id.
+  // 유동 keeps its code (the memo covers an IP range); the tooltip keeps 닉(코드) either way
+  const kind = memberOf(p);
+  const code = mode === 'code' && kind !== 'fixed' && !(kind === 'semi' && p.memo) ? codeOf(p, true) : '';
   if (code) cell.append(el('span', 'code', `(${code})`));
   return cell;
 }
